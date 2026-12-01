@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# launcher monev autofill
+exec python3 "$(dirname "$(readlink -f "$0")")/monevautofill.py" "$@"
