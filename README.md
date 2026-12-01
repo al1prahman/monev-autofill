@@ -1,12 +1,61 @@
 # MONEV AUTOFILL
 
-Isi laporan harian MagangHub (`monev.maganghub.kemnaker.go.id`) dari terminal.
-Zero dependency — cukup Python 3.10+, tanpa `pip install` apa pun.
+Isi laporan harian monev MagangHub (`monev.maganghub.kemnaker.go.id`) langsung dari terminal —
+materi laporannya diambil dari commit git dan aktivitas GitHub kamu sendiri.
+
+**Satu file Python. Nol dependency. Tanpa `pip install` apa pun.**
+
+![Menu utama monev-autofill](assets/menu.png)
+
+```
+Python 3.10+  ·  stdlib only  ·  dry-run default  ·  MIT
+```
+
+---
+
+## Kenapa ini ada
+
+Peserta magang Kemnaker wajib mengisi laporan harian: kehadiran, `activity_log`,
+`lesson_learned`, `obstacles`, masing-masing minimal 100 karakter, plus koordinat perangkat
+tiap submit. Padahal kerjaan hariannya sudah punya jejak yang jauh lebih akurat di git:
+commit, branch, PR, review.
+
+Alih-alih buka SPA tiap sore lalu ngetik ulang apa yang sudah kamu kerjakan, tool ini membaca
+jejak itu, merangkainya jadi tiga paragraf, dan mengirimkannya lewat API yang sama dengan
+yang dipakai web-nya.
+
+---
+
+## Fitur unggulan
+
+| Fitur | Kenapa penting |
+|---|---|
+| **6 sumber materi** — `auto` / git / GitHub / manual / file / template | hari commit, hari meeting, hari kosong, semuanya ada jalannya |
+| **Sapuan semua branch remote** | Events API GitHub cuma lihat default branch — kerja di branch fitur yang belum di-merge biasanya hilang. Ini tidak. |
+| **Lokasi tidak pernah dikarang** | WiFi/BSSID → IP, dan setiap submit mencetak sumber + akurasi. Gagal deteksi = gagal keras, bukan diam-diam pakai koordinat default. |
+| **LLM opsional + composer offline deterministik** | mau kalimat lebih natural pakai LLM lokal; kalau LLM mati, laporan tetap jadi 100+ kata |
+| **Dry-run default nyala + preview payload `--debug`** | lihat persis body JSON yang akan dikirim sebelum benar-benar kirim |
+| **Guard hari libur + batas status absen** | Sabtu/Minggu & `off_days` ditanya dulu; status "tidak hadir tanpa keterangan" dibatasi karena 5 hari berturut = peserta dinonaktifkan sistem |
+| **Token tidak pernah disimpan sembarangan** | password tidak pernah diminta; token di `session.json` mode 600; GitHub pakai `gh auth token` tanpa menulis PAT ke disk |
+| **Arsip lokal** | setiap laporan yang dikirim ikut tercatat di `~/Documents/monev-logs/YYYY-MM.md` |
+
+---
+
+## Quickstart
 
 ```bash
-cd ~/ALIP/monev-autofill
-./monev               # atau: python3 monevautofill.py
+git clone https://github.com/al1prahman/monev-autofill.git
+cd monev-autofill
+./monev
 ```
+
+Tiga langkah pertama kali:
+
+1. **[4] Login / ganti token** — tempel token dari dashboard (cara ambilnya di bawah).
+2. **[5] Pengaturan** — cek `dry_run` masih `true`, atur lokasi kalau perlu.
+3. **[1] Isi laporan hari ini** — pilih sumber materi, review draft, kirim.
+
+Perintah mentahnya juga bisa: `python3 monevautofill.py` (atau `python3 monevautofill.py --help`).
 
 ---
 
@@ -48,18 +97,19 @@ Token bisa kedaluwarsa → muncul `HTTP 401` → ulangi langkah di atas.
 [5] Pengaturan
 [6] Debug API
 [7] Bantuan
+[0] Keluar
 ```
 
-Alur menu [1]:
+Alur menu **[1]**:
 
 ```
 status kehadiran  →  Hadir / Tidak hadir (dengan keterangan) / Tidak hadir (tanpa keterangan)
-sumber materi     →  git log / ketik manual / file / template
+sumber materi     →  auto / git / GitHub / manual / file / template
 review draft      →  lihat jumlah kata, bisa edit / rangkai ulang
 kirim
 ```
 
-Semua teks dipaksa **minimal 105 kata** (syarat situs 100 karakter; kita pakai kata
+Semua teks dipaksa **minimal 105 kata** (syarat situs 100 karakter; di sini pakai kata
 biar aman di mata mentor).
 
 ---
@@ -68,15 +118,15 @@ biar aman di mata mentor).
 
 | Sumber | Kapan dipakai | Kualitas |
 |---|---|---|
-| **Otomatis** (default baru) | git lokal + GitHub API digabung, dedupe | paling lengkap |
+| **Otomatis** (disarankan) | git lokal + GitHub API digabung, dedupe | paling lengkap |
 | **git log lokal** | hari kamu benar-benar commit | paling jujur, isinya nyata |
 | **GitHub API** | repo nggak ada di laptop / kerja lewat PR & review | bagus, butuh `gh` login |
 | **ketik manual** | kerjaan non-commit (meeting, baca doc, bantu QA) | bagus, tapi ngetik |
 | **file** | kamu sudah nulis catatan harian di `.md` | bagus kalau rajin |
 | **template** | hari kosong / lupa / buru-buru | aman, generik |
 
-`file` sekarang otomatis nyari `~/Documents/monev-logs/catatan/YYYY-MM-DD.md` dulu,
-baru jatuh ke `catatan.md`. Boleh juga isi path folder — nama berkas ikut tanggal.
+Mode `file` otomatis nyari `~/Documents/monev-logs/catatan/YYYY-MM-DD.md` dulu, baru jatuh
+ke `catatan.md`. Boleh juga isi path folder — nama berkas ikut tanggal.
 
 ### Kalau git lokal kosong
 
@@ -92,8 +142,8 @@ Commit `feat(x)`/`fix(x)` juga diterjemahkan jadi kalimat: `fix(user): let the o
 
 ### GitHub API — buat branch yang belum di-merge
 
-Ini yang bikin bot versi ini beda: **Events API GitHub cuma melihat default branch**,
-jadi commit di branch fitur hilang. Karena itu bot menyapu semua branch remote:
+**Events API GitHub cuma melihat default branch**, jadi commit di branch fitur hilang.
+Karena itu bot menyapu semua branch remote:
 
 ```
 GET /repos/{owner}/{repo}/branches                     → daftar branch
@@ -114,11 +164,9 @@ Token **tidak pernah disimpan**: `config.github.token` → env `GITHUB_TOKEN`/`G
 #### Kenapa dulu 20 detik (sudah diperbaiki)
 
 Diukur langsung, bukan dikira-kira: **1 request ≈ 470–590 ms** ke `api.github.com`
-dari sini, dan repo `combo-agency-backend` punya **35 branch**. Sapuan branch
-dijalankan berurutan → 35 × ~500 ms ≈ **17 detik**, ditambah events 1,2 s +
-branches 0,5 s + search fallback 1,3 s = **~20,7 detik / 38 request**.
-
-Tiga perbaikan:
+dari Indonesia, dan repo uji punya **35 branch**. Sapuan branch dijalankan berurutan →
+35 × ~500 ms ≈ **17 detik**, ditambah events 1,2 s + branches 0,5 s + search fallback
+1,3 s = **~20,7 detik / 38 request**.
 
 | Perbaikan | Efek |
 |---|---|
@@ -126,13 +174,9 @@ Tiga perbaikan:
 | Tip branch lebih tua dari tanggal target → branch di-skip | repo lain/tanggal lama jauh lebih murah |
 | Hasil per tanggal di-cache 15 menit (`~/.config/monev-autofill/gh-cache.json`) | run kedua/ketiga **0,18 s, 0 request** |
 
-Cache itu penting buat alur kerja draft → regen → kirim: tanpa cache, tiap regen
-membayar 38 request lagi. Matikan kalau mau selalu segar: `config.json →
-github.cache: false`. Hapus manual juga boleh: `rm ~/.config/monev-autofill/gh-cache.json`.
-
-Sisa waktu yang masih wajar: hari yang ada commitnya tetap ~5 s karena 35 branch
-memang harus dikonfirmasi kosong satu-satu. Kalau mau lebih cepat, turunkan
-`max_requests` di `_gh_branch_commits()` — tapi branch di luar batas itu nggak diperiksa.
+Cache itu penting buat alur draft → regen → kirim: tanpa cache, tiap regen membayar
+38 request lagi. Matikan kalau mau selalu segar: `config.json → github.cache: false`,
+atau hapus `~/.config/monev-autofill/gh-cache.json`.
 
 Cek tanpa masuk menu:
 
@@ -142,14 +186,14 @@ python3 monevautofill.py --github-test 2026-11-30
 ```
 
 ```
-info  : @al1prahman · 2 commit · events 1 halaman
+info  : @<user> · 2 commit · events 1 halaman
 akses : gh auth token · sapu 2 commit lintas branch
   1. memperbaiki bagian user: let the owner set the password at activation
   2. memperbaiki bagian user: expire, rotate and hash activation/reset tokens
 ```
 
-Repo lokal dipantau otomatis dari `~/ALIP` dan `~/Work` (bisa diubah di `config.json`
-→ `git_roots`, lalu menu **[5] → Scan ulang repo**).
+Repo lokal dipantau dari folder di `config.json → git_roots` (default `~/Projects`,
+`~/Work`, `~/code` — ubah sesuai tempat repo kamu, lalu menu **[5] → Scan ulang repo**).
 
 ### Hari libur
 
@@ -175,13 +219,13 @@ Situs minta koordinat perangkat saat submit. Ada 3 mode, atur di
 | `manual` | titik tetap yang kamu simpan sekali | presisi (dari Google Maps) |
 | `off` | `latitude`/`longitude` tidak dikirim | — |
 
-**Auto.** Laptop ini tidak punya GPS dan Geoclue tidak terpasang, jadi urutannya:
-`api.beacondb.net` (lookup BSSID WiFi sekitar via `nmcli`) → kalau hasilnya
-lebih kasar dari 5 km dibuang → jatuh ke IP (`ip-api` → `ipwho.is` → `ipinfo.io`).
-Hasilnya selalu ditampilkan beserta sumber & akurasi:
+**Auto.** Tanpa GPS dan tanpa Geoclue, urutannya: `api.beacondb.net` (lookup BSSID WiFi
+sekitar via `nmcli`) → kalau hasilnya lebih kasar dari 5 km dibuang → jatuh ke IP
+(`ip-api` → `ipwho.is` → `ipinfo.io`). Hasilnya selalu ditampilkan beserta sumber & akurasi:
 
 ```
 lokasi auto   : -6.9217, 107.6071  ±10000m  (ip (ip-api), Bandung)
+lokasi auto   : -6.917054, 107.610685  ±34m  (wifi (beacondb))
 ```
 
 Cek cepat tanpa masuk menu:
@@ -190,8 +234,8 @@ Cek cepat tanpa masuk menu:
 python3 monevautofill.py --geo
 ```
 
-**Manual / titik tetap — pakai link, bukan angka.** Pilih `manual`, lalu tempel
-link Google Maps apa saja (klik kanan lokasi → copy koordinat, atau copy URL-nya):
+**Manual / titik tetap — pakai link, bukan angka.** Pilih `manual`, lalu tempel link
+Google Maps apa saja:
 
 ```
 -6.9147, 107.6098
@@ -208,6 +252,8 @@ Kalau `mode: off`, field `latitude`/`longitude` tidak dikirim sama sekali.
 
 Default **OFF**; tanpa LLM bot tetap jalan pakai composer offline yang deterministik.
 Kalau mau LLM: menu **[5] Pengaturan → Toggle LLM** (tanya base url → model → api key).
+Endpoint apa pun yang OpenAI-compatible bisa dipakai — termasuk llama.cpp / Ollama /
+router lokal di `127.0.0.1`.
 
 ```bash
 python3 monevautofill.py --llm-test    # cek base_url, model, key, daftar model, 1x generate
@@ -221,7 +267,7 @@ Catatan yang bikin gagal (semua sudah di-handle di kode):
 | `HTTP 401 authentication_failed` | key masih placeholder `sk-local` | isi api key di [5] → Toggle LLM |
 | `model not found` | nama model pakai spasi (`DeepSeek 4.1 Flash 1m`) | pakai ID asli, mis. `deepseek-v4.1-flash` |
 
-Key tidak wajib disimpan di config: isi `llm.api_key_env` (mis. `HERMES_CUSTOM_BARUNA_DEV_API_KEY`),
+Key tidak wajib disimpan di config: isi `llm.api_key_env` (mis. `MY_LLM_KEY`),
 bot baca dari environment atau `~/.hermes/.env`. Kalau dua-duanya kosong → balik ke `api_key`.
 
 Kalau LLM gagal, bot **tidak** batal — dia nyebut alasannya (`LLM gagal (HTTP 401 …) → pakai
@@ -234,11 +280,14 @@ composer lokal.`) lalu lanjut offline.
 | `fallback_models` | daftar model cadangan; dicoba urut kalau model utama error |
 | `min_chars` | tiap bagian minimal sekian karakter; kalau kurang, bot minta model nulis ulang sekali |
 | `length` | `pendek` (110–160 char), `sedang` (180–280), `panjang` (300–450) |
-| `context_file` | berkas konteks proyek (istilah, nama modul); default dicari di `<repo>/konteks.md` lalu `konteks.md` di folder bot |
+| `context_file` | berkas konteks proyek (istilah, nama modul); default `<repo>/konteks.md` lalu `konteks.md` di folder bot |
 
 Retry: HTTP `408/409/425/429/5xx` dicoba ulang sekali setelah jeda 3 detik; error lain
 langsung lompat ke model berikutnya. Model yang akhirnya dipakai dicetak
 (`disusun oleh deepseek-v4.1-flash`), dan label sumber draft berakhir `· llm` atau `· lokal`.
+
+Draft disusun deterministik per tanggal (seed = tanggal), jadi `Rangkai ulang` tidak
+mengacak isi seenaknya.
 
 Sebelum teks dikirim keluar, `redact()` membuang token/API key/email/hex panjang — jadi
 catatan commit yang kebetulan memuat rahasia tidak ikut terkirim ke provider.
@@ -260,20 +309,47 @@ Gaya laporan: orang pertama, tanpa istilah bahasa Inggris berlebihan.
 ```bash
 python3 monevautofill.py --clock
 ```
-Bandingin `GET /system/time` (UTC) dengan jam lokal, hitung selisihnya. `tanggal` yang dikirim
-ke API pakai **tanggal lokal** (WIB), jadi kalau laptop kamu zona waktunya bukan WIB, ubah dulu
-sebelum submit.
+
+Bandingin `GET /system/time` (UTC) dengan jam lokal, hitung selisihnya. `tanggal` yang
+dikirim ke API pakai **tanggal lokal** (WIB), jadi kalau laptop kamu zona waktunya bukan
+WIB, ubah dulu sebelum submit.
 
 ---
 
 ## 7. Keamanan & dry-run
 
-- `dry_run: true` **default**. Artinya semua langkah jalan sampai nampilin payload,
-  tapi **tidak ada yang dikirim** ke server.
-- Setelah kamu yakin, matikan di menu **[5] Pengaturan → [1] Toggle dry-run**.
-- Bot menolak jalan kalau `participant_id` belum ada (ambil otomatis dari `/users/me`).
+- `dry_run: true` **default**. Semua langkah jalan sampai nampilin payload, tapi
+  **tidak ada yang dikirim** ke server.
+- Lihat isi request tanpa mengirim apa pun:
+
+  ```bash
+  python3 monevautofill.py --debug
+  ```
+
+  ```
+    · POST /attendances/with-daily-log
+       {
+         "date": "2026-12-02",
+         "status": "PRESENT",
+         "activity_log": "…",
+         "lesson_learned": "…",
+         "obstacles": "…",
+         "latitude": -6.917054,
+         "longitude": 107.610685
+       }
+    ! DRY-RUN aktif — tidak ada data yang dikirim.
+  ```
+
+  Kalau laporan tanggal itu **sudah ada** (misal mentor minta revisi), bot tidak bikin
+  duplikat: dia memilih `PUT /daily-logs/{id}` alih-alih `POST`.
+
+- Sudah cocok? Matikan di menu **[5] Pengaturan → [1] Toggle dry-run**, lalu kirim ulang.
+- Bot menolak jalan kalau `participant_id` belum ada (diambil otomatis dari `/users/me`).
 - Status **Tidak hadir tanpa keterangan** tetap disediakan, tapi ingat: 5 hari
   berturut-turut tanpa keterangan = peserta dinonaktifkan otomatis oleh sistem.
+- Tidak ada telemetri, tidak ada server perantara. Yang keluar dari laptop kamu cuma:
+  request ke API monev, panggilan `api.github.com`, lookup lokasi, dan (kalau LLM nyala)
+  teks laporan yang sudah di-`redact()` ke endpoint LLM pilihanmu.
 
 ---
 
@@ -281,58 +357,91 @@ sebelum submit.
 
 Sudah diuji nyata:
 
-- `GET /api/v1/system/time` — 401 tanpa token, 200 dengan token
+- `GET /api/v1/system/time` — 401 tanpa token, 200 dengan token; `--clock` → selisih 0.0 detik
 - `GET /api/v1/users/me` — validasi token saat login
 - `GET /api/v1/attendances`, `GET /api/v1/daily-logs` — cek status & riwayat
-- composer offline: 118 / 122 / 114 kata di 5 tanggal berbeda, deterministik per tanggal,
-  tanpa kalimat berulang
-- jalur error: token palsu → `HTTP 401` + pesan jelas, tidak crash
-- `--clock` → selisih server vs lokal 0.0 detik
-- `--llm-test` → baruna.dev/v1: 36 model kebaca, `deepseek-v4.1-flash` balas 3 field ≥100 kata
-- `--github-test 2026-11-30` → 2 commit (dari sweep 7 branch remote), `2026-11-26` → 2 commit;
-  hari tanpa commit (2026-12-01, 2026-12-25) → pesan "tidak ada aktivitas", tanpa crash
-- sumber **auto**: git 2 + github 2 → dedupe jadi 2, LLM menyusun, 3 bagian 112–117 kata,
+- `POST /api/v1/attendances/with-daily-log` — **benar-benar dikirim dan diterima**:
+  `HTTP 201`, lalu terbaca balik sebagai `PRESENT` / `approval_status: SUBMITTED`
+  dengan `latitude`/`longitude` tersimpan apa adanya (jadi koordinat tidak ditolak server)
+- pemilihan endpoint saat `--debug`: hari kosong → `POST /attendances/with-daily-log`,
+  tanggal yang laporannya sudah ada → `PUT /daily-logs/{id}` (tidak bikin duplikat)
+- composer offline: 112–117 kata di beberapa tanggal berbeda, deterministik per tanggal,
   tanpa kalimat pengisi yang sama di dua bagian
-- `gh auth token` dipakai tanpa menyimpan token ke disk; `github.repos` keisi otomatis
-  `bdd-sks-digital/combo-agency-backend` dari remote git lokal
-- latensi GitHub diukur per request (bukan ditebak): 37–38 request, rata-rata 531–587 ms,
-  total **20,7 s** sebelum perbaikan → **4,1–5,4 s** setelah request branch diparalelkan;
-  run berikutnya untuk tanggal sama **0,18 s / 0 request** lewat cache 15 menit
-- jumlah branch remote terbaca **35**, bukan 7 seperti dugaan awal (repo aktif sekali)
-- `--debug` sekarang mencetak body payload walau dry-run masih nyala (sebelumnya flag itu
-  cuma berefek pada request yang benar-benar dikirim)
+- jalur error: token palsu → `HTTP 401` + pesan jelas, tidak crash
+- `--llm-test` → 36 model kebaca, `deepseek-v4.1-flash` balas 3 field ≥100 kata
+- `--github-test 2026-11-30` → 2 commit (dari sapuan branch remote), `2026-11-26` → 2 commit;
+  hari tanpa commit → pesan "tidak ada aktivitas", tanpa crash
+- sumber **auto**: git 2 + github 2 → dedupe jadi 2, LLM menyusun, 3 bagian 112–117 kata
+- latensi GitHub diukur per request: 37–38 request, rata-rata ~500 ms, total **20,7 s**
+  sebelum perbaikan → **4,1–5,4 s** setelah paralel; tanggal yang sama run berikutnya
+  **0,18 s / 0 request** lewat cache 15 menit
 
-Belum diuji (butuh token asli kamu):
+Belum diuji / batasan yang jujur:
 
-- `POST /attendances/with-daily-log` — bentuk payload dari source code SPA, belum
-  pernah ditembak beneran
-- `PUT /daily-logs/{id}` — dipakai kalau laporan sudah ada dan mentor minta revisi
-- apakah server menolak kalau `latitude`/`longitude` kosong
-- guard hari libur di alur interaktif (baru diuji lewat `_is_off_day()` langsung)
-
-→ Karena itu **dry-run default nyala**. Submit pertama: nyalakan `--debug` di menu [6],
-cek payload, baru matikan dry-run.
+- `PUT /daily-logs/{id}` (revisi laporan lama) belum pernah ditembak beneran
+- guard hari libur di alur interaktif baru diuji lewat `_is_off_day()` langsung
+- tool ini tidak mengakali apa pun di sisi server: dia pakai API resmi dengan token kamu
+  sendiri, dan isi laporan tetap tanggung jawab kamu
+- kalau situs monev mengubah bentuk API-nya, `api_base` + pemetaan field di `do_submit()`
+  yang perlu disesuaikan
 
 ---
 
-## 9. File
+## 9. Konfigurasi
+
+`~/.config/monev-autofill/config.json` — bisa diedit langsung atau lewat menu **[5]**.
+
+| Key | Default | Arti |
+|---|---|---|
+| `dry_run` | `true` | `false` = benar-benar kirim ke server |
+| `min_words` | `100` | target minimal kata per bagian (dipaksa ke ~105) |
+| `api_base` | `https://monev-api.maganghub.kemnaker.go.id/api/v1` | endpoint API |
+| `git_roots` | `~/Projects`, `~/Work`, `~/code` | folder yang discan cari repo git |
+| `repos` | `[]` | daftar repo lokal yang dipakai (auto-isi) |
+| `github.user` / `github.repos` | `""` / `[]` | akun & repo GitHub yang dipantau |
+| `github.cache` | `true` | cache hasil scan GitHub 15 menit |
+| `location.mode` | `auto` | `auto` / `manual` / `off` |
+| `off_days` | `[]` | daftar tanggal libur, `["2026-12-25"]` |
+| `llm.enabled` | `false` | nyalakan LLM |
+| `templates` | 12 aktivitas dev | bahan mode `template` |
+
+---
+
+## 10. File & lokasi data
 
 ```
-monevautofill.py                  script utama (single file)
-monev                             launcher
+monevautofill.py                        script utama (single file, ±2.2k baris)
+monev                                   launcher (`./monev`)
+assets/menu.png                         screenshot
 ~/.config/monev-autofill/config.json    pengaturan
 ~/.config/monev-autofill/session.json   token (chmod 600)
-~/Documents/monev-logs/2026-12.md       arsip laporan
+~/.config/monev-autofill/gh-cache.json  cache scan GitHub (15 menit)
+~/Documents/monev-logs/YYYY-MM.md       arsip laporan yang sudah dikirim
 ```
 
-## 10. Banner
+---
+
+## 11. Flag CLI
 
 ```bash
-./monev                      # ansi_shadow (default)
-./monev --font slant
-./monev --font big
-MONEV_FONT=slant ./monev
+./monev                     # menu interaktif
+./monev --help              # daftar flag
+./monev --debug             # cetak payload walau dry-run nyala
+./monev --geo               # tes deteksi lokasi
+./monev --clock             # bandingkan jam server vs lokal
+./monev --llm-test          # tes endpoint LLM
+./monev --github-test [tgl] # tes scan aktivitas GitHub
+./monev --force             # lewati guard hari libur
+./monev --font slant        # ganti banner: ansi_shadow | slant | big | <pyfiglet>
 ```
 
-Font lain (butuh `pyfiglet`: `pipx run pyfiglet` atau venv sendiri) bisa dipakai
-lewat `--font <nama>`, misal `--font doom`.
+Font lain (butuh `pyfiglet`: `pipx run pyfiglet`) bisa dipakai lewat `--font <nama>`,
+misal `--font doom`.
+
+---
+
+## Lisensi
+
+MIT — lihat [LICENSE](LICENSE). Pakai, ubah, sebarkan bebas.
+
+Dibuat karena males ngetik ulang commit sendiri jadi laporan.

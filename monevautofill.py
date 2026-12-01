@@ -165,7 +165,11 @@ DEFAULT_CFG = {
     "min_words": MIN_WORDS,
     "participant_id": None,
     "location": {"mode": "auto", "latitude": None, "longitude": None},
-    "git_roots": [str(pathlib.Path.home() / "ALIP"), str(pathlib.Path.home() / "Work")],
+    "git_roots": [
+        str(pathlib.Path.home() / "Projects"),
+        str(pathlib.Path.home() / "Work"),
+        str(pathlib.Path.home() / "code"),
+    ],
     "repos": [],
     "github": {"user": "", "token_env": "GITHUB_TOKEN", "repos": []},
     "off_days": [],                  # tanggal libur, mis. ["2026-12-25"]

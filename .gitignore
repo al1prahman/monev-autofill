@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+
+# venv
+.venv/
+venv/
+env/
+
+# data sensitif — jangan pernah masuk repo
+session.json
+config.json
+gh-cache.json
+*.token
+.env
+.env.*
+
+# catatan internal (bukan bagian dari repo publik)
+RESUME.md
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
