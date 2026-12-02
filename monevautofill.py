@@ -49,7 +49,9 @@ CFG_FILE = CFG_DIR / "config.json"
 SESS_FILE = CFG_DIR / "session.json"
 LOG_DIR = pathlib.Path.home() / "Documents" / "monev-logs"
 
-MIN_WORDS = 105          # 100 kata + buffer
+# Situs cuma mewajibkan 100 KARAKTER per kolom (~18 kata); angka 100 itu karakter,
+# bukan kata. 25 kata = buffer aman di atas batas karakter tanpa bikin laporan kepanjangan.
+MIN_WORDS = 25
 MIN_CHARS = 100          # validasi asli frontend
 
 WIB = dt.timezone(dt.timedelta(hours=7))
@@ -1294,8 +1296,11 @@ def llm_compose(cfg, seed_text: str) -> dict | None:
         models = ["deepseek-v4.1-flash"]
 
     length = str(lc.get("length") or "sedang").lower()
+    mw = int(cfg.get("min_words") or MIN_WORDS)
     target_chars = {"pendek": "110-160 karakter", "sedang": "180-280 karakter",
                     "panjang": "300-450 karakter"}.get(length, "180-280 karakter")
+    if mw * 7 < 180:          # min_words kecil → jangan suruh LLM nulis 180-280 karakter
+        target_chars = f"{max(MIN_CHARS, mw * 5)}-{max(MIN_CHARS, mw * 8)} karakter"
     min_chars = int(lc.get("min_chars") or MIN_CHARS)
     ctx = _llm_context(cfg)
     seed = redact(seed_text)
@@ -1310,7 +1315,8 @@ def llm_compose(cfg, seed_text: str) -> dict | None:
         f"lesson_learned = hal yang dipelajari/dipahami; "
         f"obstacles = kendala nyata dan cara mengatasinya (kalau tidak ada kendala, "
         f"tulis kendala teknis kecil yang wajar). "
-        f"Panjang tiap bagian sekitar {target_chars} dan minimal {min_chars} karakter.\n\n"
+        f"Panjang tiap bagian sekitar {target_chars} (sekitar {mw} kata) "
+        f"dan minimal {min_chars} karakter.\n\n"
         + (ctx + "\n\n" if ctx else "")
         + f"CATATAN KERJA:\n{seed}"
     )
@@ -1391,12 +1397,13 @@ _CLOSERS = [
 ]
 
 
-def _pad(text: str, target: int, pool: list[str], rng: random.Random) -> str:
+def _pad(text: str, target: int, pool: list[str], rng: random.Random, shuffle: bool = True) -> str:
     """Tambah kalimat sampai jumlah kata memenuhi target — tanpa mengulang kalimat."""
     def sents(t): return {s.strip() for s in re.split(r"(?<=\.)\s+", t) if s.strip()}
     used = sents(text)
     cand = [p.strip() for p in pool if p.strip() not in used]
-    rng.shuffle(cand)
+    if shuffle:
+        rng.shuffle(cand)
     for c in cand:
         if word_count(text) >= target:
             break
@@ -1446,6 +1453,23 @@ def _fill_distinct(data: dict, target: int) -> dict:
     return data
 
 
+def _guard_chars(data: dict) -> dict:
+    """Server menolak kolom < MIN_CHARS karakter. Jaga itu tetap terpenuhi walau min_words kecil."""
+    for k in ("activity_log", "lesson_learned", "obstacles"):
+        v = re.sub(r"\s+", " ", str(data.get(k) or "")).strip()
+        if len(v) >= MIN_CHARS:
+            data[k] = v
+            continue
+        warn(f"{k}: {len(v)} karakter (< {MIN_CHARS} syarat server) — ditambah kalimat penutup.")
+        pool = [c for c in (_CLOSERS + _ACTIVITY_DETAIL) if c not in v] or _CLOSERS
+        i = 0
+        while len(v) < MIN_CHARS and i < 6:
+            v = (v + " " + pool[i % len(pool)]).strip()
+            i += 1
+        data[k] = v
+    return data
+
+
 _ACTIVITY_DETAIL = [
     "Pekerjaan saya lakukan dengan mengacu pada kebutuhan yang sudah disepakati pada awal pekan, sehingga arah pengembangan tidak melenceng dari prioritas tim.",
     "Setiap perubahan saya periksa kembali pada lingkungan pengembangan sebelum dianggap selesai, agar kesalahan kecil tidak terbawa ke tahap berikutnya.",
@@ -1486,9 +1510,18 @@ def compose_offline(cfg, activities: list[str], date: str, extra: str = "") -> d
         "Ada beberapa hal baru yang saya pahami dari pekerjaan hari ini dan menurut saya penting untuk dicatat.",
         "Pekerjaan hari ini memberi saya pengalaman yang menambah pemahaman saya mengenai proses kerja di dalam tim.",
     ])
-    lesson = _pad(f"{lesson_seed} {rng.choice(lesson_pool)}", target, lesson_pool, rng)
-    obstacle = _pad(rng.choice(obstacle_pool), target, obstacle_pool, rng)
-    activity = _pad(activity, target, _CLOSERS + _ACTIVITY_DETAIL, rng)
+    if target <= 30:
+        # target kecil → satu kalimat terpendek (yang tetap ≥100 karakter) per bagian
+        short_lesson = [s for s in lesson_pool + [lesson_seed] if len(s) >= MIN_CHARS] or lesson_pool
+        short_obst = [s for s in obstacle_pool if len(s) >= MIN_CHARS] or obstacle_pool
+        lesson = min(short_lesson, key=word_count)
+        obstacle = min(short_obst, key=word_count)
+        activity = _pad(activity, target, sorted(_CLOSERS + _ACTIVITY_DETAIL, key=word_count),
+                        rng, shuffle=False)
+    else:
+        lesson = _pad(f"{lesson_seed} {rng.choice(lesson_pool)}", target, lesson_pool, rng)
+        obstacle = _pad(rng.choice(obstacle_pool), target, obstacle_pool, rng)
+        activity = _pad(activity, target, _CLOSERS + _ACTIVITY_DETAIL, rng)
 
     return {"activity_log": activity, "lesson_learned": lesson, "obstacles": obstacle}
 
@@ -1630,8 +1663,9 @@ def show_draft(data: dict, min_words: int):
     for key, label in labels:
         text = data.get(key, "")
         n = word_count(text)
-        color = GREEN if n >= min_words else RED
-        print(f"\n {BOLD}{label}{RESET}  {color}({n} kata){RESET}")
+        c = len(text)
+        color = GREEN if (n >= min_words and c >= MIN_CHARS) else RED
+        print(f"\n {BOLD}{label}{RESET}  {color}({n} kata · {c} karakter){RESET}")
         for line in textwrap.wrap(text, 92):
             print(f"   {line}")
     rule("═")
@@ -1669,6 +1703,8 @@ def do_submit(cfg, date: str, status: str, data: dict | None, leave_reason: str 
     existing_log = find_for_date(pick_list(logs), date) if st == 200 else None
 
     dlog = data or {"activity_log": "", "lesson_learned": "", "obstacles": ""}
+    if status == "PRESENT":
+        dlog = _guard_chars(dict(dlog))     # jaga syarat 100 karakter server
 
     if status == "PRESENT":
         if existing_log and existing_log.get("id"):
@@ -1972,7 +2008,10 @@ def cmd_settings(cfg):
             (warn if cfg["dry_run"] else ok)(f"dry-run = {cfg['dry_run']}")
         elif act == "words":
             try:
-                cfg["min_words"] = max(100, int(ask("minimal kata", str(cfg["min_words"]))))
+                cfg["min_words"] = max(1, int(ask("minimal kata", str(cfg["min_words"]))))
+                if cfg["min_words"] * 6 < MIN_CHARS:
+                    warn(f"di bawah ~18 kata server bisa tolak (<{MIN_CHARS} karakter); "
+                         f"kolom pendek akan dipanjangkan otomatis saat kirim.")
             except ValueError:
                 warn("angka tidak valid")
             save_cfg(cfg)

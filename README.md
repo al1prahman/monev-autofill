@@ -109,8 +109,10 @@ review draft      →  lihat jumlah kata, bisa edit / rangkai ulang
 kirim
 ```
 
-Semua teks dipaksa **minimal 105 kata** (syarat situs 100 karakter; di sini pakai kata
-biar aman di mata mentor).
+Semua teks disetel ke **minimal 25 kata** (default). Yang benar-benar diminta situs adalah
+**100 karakter** per kolom — bukan 100 kata. Kalau ada kolom yang tetap di bawah 100 karakter,
+program menambah kalimat penutup otomatis sebelum kirim, jadi validasi server tidak pernah kena.
+Angka 25 bisa diubah di menu `[5] Pengaturan → minimal kata` (mau lebih panjang, tinggal naikkan).
 
 ---
 
@@ -365,13 +367,14 @@ Sudah diuji nyata:
   dengan `latitude`/`longitude` tersimpan apa adanya (jadi koordinat tidak ditolak server)
 - pemilihan endpoint saat `--debug`: hari kosong → `POST /attendances/with-daily-log`,
   tanggal yang laporannya sudah ada → `PUT /daily-logs/{id}` (tidak bikin duplikat)
-- composer offline: 112–117 kata di beberapa tanggal berbeda, deterministik per tanggal,
-  tanpa kalimat pengisi yang sama di dua bagian
+- composer offline (target 25 kata): 15–37 kata / 107–286 karakter di beberapa tanggal berbeda,
+  deterministik per tanggal, tanpa kalimat pengisi yang sama di dua bagian
 - jalur error: token palsu → `HTTP 401` + pesan jelas, tidak crash
-- `--llm-test` → 36 model kebaca, `deepseek-v4.1-flash` balas 3 field ≥100 kata
+- `--llm-test` → 36 model kebaca, `deepseek-v4.1-flash` balas 3 field valid (≥100 karakter)
 - `--github-test 2026-11-30` → 2 commit (dari sapuan branch remote), `2026-11-26` → 2 commit;
   hari tanpa commit → pesan "tidak ada aktivitas", tanpa crash
-- sumber **auto**: git 2 + github 2 → dedupe jadi 2, LLM menyusun, 3 bagian 112–117 kata
+- sumber **auto**: git 2 + github 2 → dedupe jadi 2, LLM menyusun, 3 bagian ≈25 kata
+  (185–194 karakter di uji dry-run terakhir)
 - latensi GitHub diukur per request: 37–38 request, rata-rata ~500 ms, total **20,7 s**
   sebelum perbaikan → **4,1–5,4 s** setelah paralel; tanggal yang sama run berikutnya
   **0,18 s / 0 request** lewat cache 15 menit
@@ -394,7 +397,7 @@ Belum diuji / batasan yang jujur:
 | Key | Default | Arti |
 |---|---|---|
 | `dry_run` | `true` | `false` = benar-benar kirim ke server |
-| `min_words` | `100` | target minimal kata per bagian (dipaksa ke ~105) |
+| `min_words` | `25` | target minimal kata per bagian (batas server sendiri 100 karakter) |
 | `api_base` | `https://monev-api.maganghub.kemnaker.go.id/api/v1` | endpoint API |
 | `git_roots` | `~/Projects`, `~/Work`, `~/code` | folder yang discan cari repo git |
 | `repos` | `[]` | daftar repo lokal yang dipakai (auto-isi) |
